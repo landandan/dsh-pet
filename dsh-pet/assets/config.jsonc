@@ -176,6 +176,10 @@
   // 也可在用户配置（main-config.jsonc）顶层覆盖，设置页「全局开关」里的开关写的就是它。
   // 只读 main 条目这一份（pet pack 种类文件不单独覆盖），改动后保存即生效。
   "clickSoundEnabled": true,
+  // 仅 Windows 桌面端。开启后键盘和鼠标按下触发「写代码」与输入音效，不记录输入内容。
+  "typingEffectsEnabled": false,
+  // 仅 Windows 桌面端。与全局输入效果同时开启时显示真实 A–Z，可能暴露密码中的字母。
+  "typingLettersGlobal": false,
   // ===================== 悬浮显示名字（全局，只读 main 条目） =====================
   // 鼠标移到宠物身上时弹出的名字提示（替代浏览器原生 title，两端共用同一份样式）。
   // true（默认）= 显示；false = 不显示，宠物本体照常工作，aria-label 等无障碍名称保留。
@@ -513,4 +517,3 @@
     "move": 5
   }
 }
-

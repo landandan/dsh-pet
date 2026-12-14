@@ -51,6 +51,7 @@ function pickGlobals(main) {
     // 否则设置页显示「开」而消费端拿到 undefined 当成「关」，两边打架。
     notifyWhenFocused: source.notifyWhenFocused === true,
     clickSoundEnabled: source.clickSoundEnabled !== false,
+    typingEffectsEnabled: source.typingEffectsEnabled === true,
     nameTooltipEnabled: source.nameTooltipEnabled !== false,
     automationSilent: source.automationSilent === true,
     whisperImageEnabled: source.whisperImageEnabled === true,
@@ -153,6 +154,7 @@ function petsBody() {
     notificationsEnabled: state.globals.notificationsEnabled,
     notifyWhenFocused: state.globals.notifyWhenFocused,
     clickSoundEnabled: state.globals.clickSoundEnabled,
+    typingEffectsEnabled: state.globals.typingEffectsEnabled,
     nameTooltipEnabled: state.globals.nameTooltipEnabled,
     automationSilent: state.globals.automationSilent,
     whisperImageEnabled: state.globals.whisperImageEnabled,

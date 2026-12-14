@@ -38,6 +38,12 @@ async function saveUserLayer(deps: PetRouteDeps, input: RouteInput): Promise<Rou
   } catch {
     return invalidJson();
   }
+  if (parsed && typeof parsed === 'object' && Object.keys(parsed).length === 1) {
+    if ('typingEffectsEnabled' in parsed) {
+      return saveTypingOption(deps, 'typingEffectsEnabled', parsed.typingEffectsEnabled);
+    }
+    if ('typingLettersGlobal' in parsed) return saveTypingOption(deps, 'typingLettersGlobal', parsed.typingLettersGlobal);
+  }
   try {
     // 透传保留：读当前磁盘上的用户文件原对象，把非白名单顶层字段带回给 saveUserConfig，
     // 保存不再抹掉用户手改的精调配置。
@@ -72,6 +78,27 @@ async function saveUserLayer(deps: PetRouteDeps, input: RouteInput): Promise<Rou
   } catch (e) {
     ctx.logger?.warn?.(`[dsh-pet] config save failed: ${e instanceof Error ? e.message : String(e)}`);
     return failResult('generate-error', 'failed to save config');
+  }
+}
+
+/** 只保存指定的全局输入开关，不把默认值或宠物列表写回用户层。 */
+async function saveTypingOption(
+  deps: PetRouteDeps,
+  key: 'typingEffectsEnabled' | 'typingLettersGlobal',
+  enabled: unknown,
+): Promise<RouteResult> {
+  if (process.platform !== 'win32') return failResult('bad-request', '仅 Windows 支持全局输入效果');
+  if (typeof enabled !== 'boolean') return failResult('bad-request', `${key} 必须是布尔值`);
+  const { configPaths, userRoot, userConfigPath, requestRestart } = deps;
+  try {
+    if (userConfigUnparsable(configPaths)) return failResult('user-config-unparsable', '用户配置无法解析');
+    const existing = readUserConfig(configPaths);
+    await mkdir(userRoot, { recursive: true });
+    await writeFile(userConfigPath, JSON.stringify({ ...existing, [key]: enabled }, null, 2), 'utf8');
+    void requestRestart();
+    return okResult(readAllConfig(configPaths));
+  } catch {
+    return failResult('generate-error', '无法保存全局输入效果');
   }
 }
 

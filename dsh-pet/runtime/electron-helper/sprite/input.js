@@ -69,6 +69,7 @@ Object.assign(PetSprite.prototype, {
       }
     }
     this.stopThrow(); // 空中抓取：从当前落点开始新拖拽（this.pos 实时）
+    this.stopTypingAnimation();
     this.stopDragFollow();
     this.stopMove();
     this.dragTrail = [];

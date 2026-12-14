@@ -22,6 +22,14 @@ Object.assign(PetSprite.prototype, {
     // 播放回执：当前正在播的第三方点播编号（null = 自播动画，不上报）。单独一个字段是因为
     // 动画名分不出「这一段该不该上报」——菜单点播与第三方 /anim 可以播同名动画。
     this.playback = null;
+    this.explicitAnimation = false;
+    this.typingVideo = null;
+    this.typingBaseVideo = null;
+    this.typingTimer = null;
+    this.typingGeneration = 0;
+    this.typingAssetFailed = false;
+    this.typingAudio = null;
+    this.lastTypingSoundAt = -Infinity;
     // 朝向走 accessor：赋值即标记实况脏。初始化阶段直接写 `_facing`，避免其它字段就绪前触发上报。
     this._facing = 'left';
     this.poseTimer = null; // 实况上报的节流定时器（见 markPoseDirty）
@@ -236,7 +244,14 @@ Object.assign(PetSprite.prototype, {
     this.hit.addEventListener('drop', (e) => this.onDropImage(e), { signal: ac.signal });
     // 悬停时按键：L 开对话、按住 M 说话、D 开关待办、S 截图、Z 切换睡/醒。
     // 窗口未被聚焦时收不到按键（透明窗用 showInactive 显示，不抢焦点）
-    window.addEventListener('keydown', (e) => this.onHotkey(e), { signal: ac.signal });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        this.onLocalTypingLetter(e);
+        this.onHotkey(e);
+      },
+      { signal: ac.signal },
+    );
     // 悬停时粘贴：剪贴板里有图就直接开对话（或塞进已经开着的对话）
     window.addEventListener('paste', (e) => this.onPasteImage(e), { signal: ac.signal });
     // 按住说话靠 keyup 收尾：这条必须在按住期间一直有效，与 keydown 同一生命周期
@@ -289,6 +304,9 @@ Object.assign(PetSprite.prototype, {
       window.petBridge.onPointerLeft(() => ((this.hoverBody = false), this.setTip(false)));
     }
 
+    this.disposeTypingInput = window.petBridge?.onTypingInput?.((kind, playSound, letter) => {
+      this.onTypingInput(kind, playSound, letter);
+    });
     this.subscribeCollision();
   },
 

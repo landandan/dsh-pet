@@ -444,6 +444,24 @@ describe('saveUserConfig —— 系统托盘开关（trayEnabled）', () => {
   });
 });
 
+describe('saveUserConfig —— Windows 全局输入效果', () => {
+  test('显式开关可保存，关闭覆盖已开启的配置', () => {
+    const enabled = saveUserConfig({ pets: PETS, typingEffectsEnabled: true }, undefined);
+    assert.equal(enabled?.typingEffectsEnabled, true);
+    const disabled = saveUserConfig({ pets: PETS, typingEffectsEnabled: false }, enabled ?? undefined);
+    assert.equal(disabled?.typingEffectsEnabled, false);
+  });
+
+  test('未提交开关时保留旧值', () => {
+    const out = saveUserConfig({ pets: PETS }, { typingEffectsEnabled: true });
+    assert.equal(out?.typingEffectsEnabled, true);
+  });
+
+  test('字符串不能开启监听', () => {
+    assert.equal(saveUserConfig({ pets: PETS, typingEffectsEnabled: 'true' }, undefined), null);
+  });
+});
+
 describe('saveUserConfig —— 悬浮显示名字开关（nameTooltipEnabled）', () => {
   test('非法值整包拒绝（与其它全局布尔同口径）', () => {
     assert.equal(saveUserConfig({ pets: PETS, nameTooltipEnabled: 'false' }, undefined), null);

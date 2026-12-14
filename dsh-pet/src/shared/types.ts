@@ -235,6 +235,10 @@ export interface ClientConfig {
   /** 点击音效开关：true = 点击宠物时播放内置 click-duck.wav（音量 0.5、100ms 内去重），false = 静音。
    *  内置默认 false（默认静音，不突袭既有用户）。只读 main 条目这一份，pet pack 不单独覆盖。 */
   clickSoundEnabled: boolean;
+  /** Windows 桌面全局输入动画与音效；缺省关闭。 */
+  typingEffectsEnabled?: boolean;
+  /** Windows 桌面真实全局 A–Z 飘字；缺省关闭，仅在全局输入效果开启时生效。 */
+  typingLettersGlobal?: boolean;
   /** 悬浮显示名字：true = 鼠标移到宠物身上弹出名字提示，false = 只显示宠物本体。
    *  缺省 true（缺键按显示处理，旧配置行为不变）。只读 main 条目这一份，pet pack 不单独覆盖；
    *  浏览器端与桌面模式共用这一个值。 */

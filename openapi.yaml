@@ -2066,13 +2066,15 @@ paths:
 
         - **只白名单字段会被保留**：`pets[]` 的 `id`/`name`/`size`/`sizePercent`/`balanceEnabled`/
           `whisperEnabled`/`workStatusEnabled`/`fixedEnabled`/`display`/`position`，以及顶层
-          `notificationsEnabled`/`notifyWhenFocused`/`clickSoundEnabled`/`nameTooltipEnabled`/`whisperImageEnabled`/`chatImageEnabled`/
+          `notificationsEnabled`/`notifyWhenFocused`/`clickSoundEnabled`/`typingEffectsEnabled`/`nameTooltipEnabled`/`whisperImageEnabled`/`chatImageEnabled`/
           `chatAnimationEnabled`/`confineToScreen`/`trayEnabled`/`voiceEnabled`/`voiceName`/`voiceWhisperEnabled`/
           `voiceTodoEnabled`/`voiceNotifyEnabled`/`physics`/`font`/`whisperModel`/`chatModel`/`chatMemoryRounds`/
           `chatImageLimit`。
           其余字段会沿用磁盘上用户文件里的原值（透传保留），所以设置页保存
           **不会抹掉**你手写的精调配置（`whisperPrompt`/`memes`/`eventsRefreshSec` 等）。
           白名单字段也只在请求体**真的传了**时才算白名单：没传就走透传，不会被抹成默认值。
+        - Windows 桌宠右键菜单可仅提交一个布尔开关：`typingEffectsEnabled` 或 `typingLettersGlobal`（不得带其它字段），
+          只更新用户层这一个开关，不要求 `pets`；配置损坏时拒绝覆盖，即使传入 `force=1`。
         - 用户层文件**存在但连 JSONC 都解析不了**（真损坏）时，默认**先不写盘**，
           返回 `200` + `reason: user-config-unparsable`（带 `needConfirm`、`userFile`）让调用方确认——
           因为白名单重建会把文件里剩下的内容整份丢掉且静默。确认要重建时加 `?force=1`。
@@ -4996,7 +4998,12 @@ components:
 
     SaveConfigRequest:
       type: object
-      required: [pets]
+      anyOf:
+        - required: [pets]
+        - required: [typingEffectsEnabled]
+          maxProperties: 1
+        - required: [typingLettersGlobal]
+          maxProperties: 1
       properties:
         pets:
           type: array
@@ -5010,6 +5017,14 @@ components:
           description: |
             前台聚焦时也提醒（默认 `false`）：打开后页面可见且持有焦点时照样弹系统通知、
             照样播报工作状态语音；缺键按 `false` 处理，旧配置行为不变。
+        typingEffectsEnabled:
+          type: boolean
+          default: false
+          description: 仅 Windows 桌面端；按键与鼠标点击触发写代码动画和音效，不记录输入内容。
+        typingLettersGlobal:
+          type: boolean
+          default: false
+          description: Windows 桌宠右键菜单的单字段请求；总开关开启时显示真实 A–Z，可能暴露密码中的字母。
         whisperImageEnabled:
           type: boolean
         chatImageEnabled:

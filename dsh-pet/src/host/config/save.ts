@@ -97,6 +97,8 @@ export function saveUserConfig(
   // 点击音效开关（全局布尔，与 notificationsEnabled 同语义）：传了必须是布尔，没传走透传保留
   const cse = o.clickSoundEnabled;
   if (cse !== undefined && typeof cse !== 'boolean') return null;
+  const typingEffectsEnabled = o.typingEffectsEnabled;
+  if (typingEffectsEnabled !== undefined && !topFieldValid('typingEffectsEnabled', typingEffectsEnabled)) return null;
   // 悬浮名字提示开关（全局布尔，与 clickSoundEnabled 同语义）：传了必须是布尔，没传走透传保留
   const nte = o.nameTooltipEnabled;
   if (nte !== undefined && typeof nte !== 'boolean') return null;
@@ -211,6 +213,7 @@ export function saveUserConfig(
   if (ne !== undefined) outConfig.notificationsEnabled = ne;
   if (nwf !== undefined) outConfig.notifyWhenFocused = nwf;
   if (cse !== undefined) outConfig.clickSoundEnabled = cse;
+  if (typingEffectsEnabled !== undefined) outConfig.typingEffectsEnabled = typingEffectsEnabled;
   if (nte !== undefined) outConfig.nameTooltipEnabled = nte;
   if (aus !== undefined) outConfig.automationSilent = aus;
   if (mn !== undefined) outConfig.menu = mn;
@@ -246,6 +249,7 @@ export function saveUserConfig(
   if (ne !== undefined) bodyOwned.add('notificationsEnabled');
   if (nwf !== undefined) bodyOwned.add('notifyWhenFocused');
   if (cse !== undefined) bodyOwned.add('clickSoundEnabled');
+  if (typingEffectsEnabled !== undefined) bodyOwned.add('typingEffectsEnabled');
   if (nte !== undefined) bodyOwned.add('nameTooltipEnabled');
   if (aus !== undefined) bodyOwned.add('automationSilent');
   if (mn !== undefined) bodyOwned.add('menu');

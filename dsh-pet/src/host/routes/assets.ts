@@ -89,7 +89,7 @@ export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput):
     return { kind: 'file', file: picFile, contentType: MIME[ext] ?? 'application/octet-stream' };
   }
 
-  // 点击音效：/dsh-pet-7340/sound/<file> → 包内 assets/sound（当前只有 click-duck.wav）。
+  // 点击和输入音效：/dsh-pet-7340/sound/<file> → 包内 assets/sound。
   // 与 font 同一种扁平形式（<scope>/<file>）：只有包内一份，不做用户目录覆盖。
   if (scope === 'sound') {
     const soundRoot = join(PACKAGE_ROOT, 'assets', 'sound');

@@ -108,6 +108,19 @@ class PetSprite {
 
   dispose() {
     this.ac.abort();
+    this.disposeTypingInput?.();
+    this.stopTypingAnimation(false);
+    if (this.typingVideo) {
+      this.typingVideo.onerror = null;
+      this.typingVideo.removeAttribute('src');
+      this.typingVideo.load();
+    }
+    for (const sample of this.typingSamples ?? []) {
+      sample.pause();
+      sample.removeAttribute('src');
+      sample.load();
+    }
+    void this.typingAudio?.close().catch(() => {});
     this.inputRegionMutation.disconnect();
     this.inputRegionResize.disconnect();
     this.inputRegionElements.clear();

@@ -32,6 +32,7 @@ Object.assign(PetSprite.prototype, {
   /** 打开右键菜单：先取余额服务商目录（「查询列表」子菜单用），再按默认结构挂载。 */
   async openContextMenu(clientX, clientY) {
     this.stopThrow(); // 菜单弹出前停住飞行中的宠物
+    this.stopTypingAnimation();
     this.stopMove(); // 菜单悬停期间宠物不漫游
     // 桌面专属工具根项 + 共享菜单树（动作 → 分类 → 具体动画）。碎碎念/对话无条件显示：手动触发
     // 不受 whisperEnabled 限制（该字段只影响自动轮询）。首项文案与去向随宿主形态变，见 OPEN_LABEL。
@@ -77,6 +78,18 @@ Object.assign(PetSprite.prototype, {
       // 与浏览器端注入同一份子菜单，两端文案与取值不会漂移。不就地开关窗：窗口是进程启动时按
       // DSH_PET_PETS 一次性建的，就地增删既改不了磁盘配置也改不了窗口数量。
       S.displayMenuBranch(),
+      ...(window.petBridge?.supportsTypingEffects
+        ? [{ label: '全局输入效果', action: 'toggle-typing-effects', hint: config.typingEffectsEnabled ? '✓' : '○' }]
+        : []),
+      ...(window.petBridge?.supportsTypingEffects && (config.typingEffectsEnabled || config.typingLettersGlobal)
+        ? [
+            {
+              label: '显示全局按键字母（可能显示密码）',
+              action: 'toggle-global-letters',
+              hint: config.typingLettersGlobal ? '✓' : '○',
+            },
+          ]
+        : []),
       // 重载配置：请宿主重启桌面 Helper，全部窗口按最新配置重建。维护动作，排在回到初始位置之前。
       { label: S.MENU_LABELS.reload, action: 'reload' },
       { label: S.MENU_LABELS.home, action: 'home' },
@@ -117,6 +130,15 @@ Object.assign(PetSprite.prototype, {
   onMenuAction(leaf, keepFacing, fromHost) {
     this.closeMenu();
     if (!leaf || typeof leaf !== 'object') return;
+    // 开关不打扰睡姿，且关闭监听不应受睡眠或占用状态拦截。
+    if (leaf.action === 'toggle-typing-effects' && !fromHost && window.petBridge?.supportsTypingEffects) {
+      void this.toggleTypingOption('typingEffectsEnabled');
+      return;
+    }
+    if (leaf.action === 'toggle-global-letters' && !fromHost && window.petBridge?.supportsTypingEffects) {
+      if (config.typingEffectsEnabled || config.typingLettersGlobal) void this.toggleTypingOption('typingLettersGlobal');
+      return;
+    }
     // 睡觉：打扰类动作在点击这一刻就拒绝——弹一句台词，什么都不执行。持锁时让路（锁=控制权交给第三方）。
     // 对话弹窗、待办面板、点播动画都是渲染端行为，宿主闸门拦不到；两端用同一份放行判定。
     if (this.sleeping && !this.frozen && !fromHost && !S.isSleepAllowedAction(leaf.action)) {
@@ -199,12 +221,34 @@ Object.assign(PetSprite.prototype, {
     // 点播移动动画：走真实移动（与随机游走同一套），只有「选哪个动画」由菜单决定；挪不动则退化纯播放。
     if (this.animations.moves.actions.some((a) => a.name === leaf.anim)) {
       const moved = this.tryMove(leaf.anim, playbackId);
-      if (moved === false) this.playOnce(leaf.anim, playbackId);
+      if (moved === false) this.playOnce(leaf.anim, playbackId, undefined, true);
       // moved === true = 已有移动/抛掷在进行中（没换源）：本段不会真的播起来 → 如实回 failed/busy
       else if (moved === true && playbackId) this.reportPlayback(playbackId, 'failed', 'busy');
       return;
     }
-    this.playOnce(leaf.anim, playbackId);
+    this.playOnce(leaf.anim, playbackId, undefined, true);
+  },
+
+  async toggleTypingOption(key) {
+    if (this.typingEffectsPending) return;
+    this.typingEffectsPending = true;
+    try {
+      const enabled = !config[key];
+      const res = await fetch(BASE + '/config', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ [key]: enabled }),
+      });
+      const result = await res.json();
+      if (!res.ok || result?.main?.[key] !== enabled) {
+        throw new Error(result?.message || '保存失败');
+      }
+      config[key] = enabled;
+    } catch (error) {
+      this.showWhisper('全局输入效果未保存：' + (error instanceof Error ? error.message : '保存失败'));
+    } finally {
+      this.typingEffectsPending = false;
+    }
   },
 
   closeMenu() {

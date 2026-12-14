@@ -7,9 +7,217 @@
  */
 'use strict';
 
+const TYPING_ANIMATION_NAME = '写代码';
+const TYPING_IDLE_MS = 5000;
+const TYPING_SOUND_MIN_INTERVAL_MS = 75;
+
+const MAX_TYPING_LETTERS = 8;
+
 Object.assign(PetSprite.prototype, {
-  switchTo(next, nextOnce, playbackId, url) {
+  /** 连续输入只延长恢复时间；全局字母须由独立开关显式启用。 */
+  onTypingInput(kind, playSound, letter) {
+    if (kind !== 'keyboard' && kind !== 'mouse') return;
+    if (this.frozen || this.sleeping || this.dragState.active || this.menuOpen || this.throwRef !== null) return;
+    if (playSound === true) this.playTypingSound(kind);
+    if (!this.canShowTypingAnimation()) return;
+    if (kind === 'keyboard' && config?.typingLettersGlobal === true && typeof letter === 'string' && /^[A-Z]$/.test(letter)) {
+      this.showTypingLetter(letter);
+    }
+    const alreadyTyping = this.typingTimer !== null;
+    if (alreadyTyping) window.clearTimeout(this.typingTimer);
+    this.typingTimer = window.setTimeout(() => this.stopTypingAnimation(), TYPING_IDLE_MS);
+    if (alreadyTyping) return;
+
+    try {
+      if (!this.typingVideo) {
+        const video = document.createElement('video');
+        video.className = 'pet-video';
+        video.loop = true;
+        video.muted = true;
+        video.playsInline = true;
+        video.onerror = () => {
+          // 定制素材包不一定包含这段；只尝试一次，正常动画与声音不受影响。
+          this.typingAssetFailed = true;
+          this.stopTypingAnimation();
+        };
+        video.src = this.assetBase + encodeURIComponent(TYPING_ANIMATION_NAME) + (S.ANIMATION_EXT || '.webm');
+        this.videoB.after(video);
+        this.typingVideo = video;
+      }
+      const video = this.typingVideo;
+      const generation = ++this.typingGeneration;
+      void video.play().then(
+        () => {
+          // 显式动作或超时可能先于解码完成，不能被迟到的 play 覆盖。
+          if (generation !== this.typingGeneration) return;
+          if (!this.canShowTypingAnimation()) {
+            this.stopTypingAnimation();
+            return;
+          }
+          const base = this.front === 0 ? this.videoA : this.videoB;
+          this.typingBaseVideo = base;
+          base.pause();
+          base.classList.remove('is-front');
+          video.style.transform = S.petTransform({
+            facing: S.isNoMirrorAnimation(this.animations.categories, TYPING_ANIMATION_NAME) ? 'left' : this.facing,
+            tiltDeg: this.tiltDeg,
+          });
+          video.classList.add('is-front');
+        },
+        () => {
+          if (generation === this.typingGeneration) this.stopTypingAnimation();
+        },
+      );
+    } catch {
+      this.stopTypingAnimation();
+    }
+  },
+
+  /** 只在桌宠本窗口的普通文本控件显示英文字母，不跨进程转发。 */
+  onLocalTypingLetter(event) {
+    if (!window.petBridge?.supportsTypingEffects || config?.typingEffectsEnabled !== true) return;
+    if (config.typingLettersGlobal === true) return;
+    if (!event.isTrusted || event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!/^[a-zA-Z]$/.test(event.key) || !this.canShowTypingAnimation()) return;
+    const target = event.target;
+    const editableTextarea = target?.tagName === 'TEXTAREA' && !target.readOnly && !target.disabled;
+    const editableTextInput =
+      target?.tagName === 'INPUT' && target.type === 'text' && !target.readOnly && !target.disabled;
+    if (editableTextarea || editableTextInput) this.showTypingLetter(event.key);
+  },
+
+  showTypingLetter(key) {
+    const stage = this.videoB.parentElement;
+    if (!stage || stage.querySelectorAll('.pet-typing-letter').length >= MAX_TYPING_LETTERS) return;
+    const letter = document.createElement('span');
+    letter.className = 'pet-typing-letter';
+    letter.setAttribute('aria-hidden', 'true');
+    letter.textContent = key;
+    letter.style.left = `${34 + Math.random() * 32}%`;
+    letter.addEventListener('animationend', () => letter.remove(), { once: true });
+    stage.appendChild(letter);
+  },
+
+  canShowTypingAnimation() {
+    if (
+      this.typingAssetFailed ||
+      this.pending ||
+      this.playback ||
+      this.explicitAnimation ||
+      this.frozen ||
+      this.sleeping ||
+      this.dragState.active ||
+      this.menuOpen ||
+      this.throwRef !== null ||
+      this.posFollow !== null ||
+      this.moveRef !== null ||
+      this.pendingMove ||
+      this.pendingSquash ||
+      this.squashRef !== null
+    ) {
+      return false;
+    }
+    if (
+      this.animations.drag.includes(this.anim) ||
+      this.animations.clicks.includes(this.anim) ||
+      (this.animations.impacts ?? []).includes(this.anim)
+    ) {
+      return false;
+    }
+    const base = this.front === 0 ? this.videoA : this.videoB;
+    return this.typingBaseVideo === base || (!base.paused && !base.ended && base.readyState >= 2);
+  },
+
+  /** 恢复原视频的时间点和 ended 回调，不重装原动作，也不额外推进随机链。 */
+  stopTypingAnimation(resume = true) {
+    if (this.typingTimer === null) return;
+    window.clearTimeout(this.typingTimer);
+    this.typingTimer = null;
+    ++this.typingGeneration;
+    this.typingVideo?.pause();
+    this.typingVideo?.classList.remove('is-front');
+    const base = this.typingBaseVideo;
+    this.typingBaseVideo = null;
+    if (!base) return;
+    base.classList.add('is-front');
+    if (resume) void base.play().catch(() => {});
+  },
+
+  /** 只在主进程选中的窗口发声；键盘轮播采样，与实际键位无关。 */
+  playTypingSound(kind) {
+    const at = performance.now();
+    if (at - this.lastTypingSoundAt < TYPING_SOUND_MIN_INTERVAL_MS) return;
+    this.lastTypingSoundAt = at;
+    if (kind === 'keyboard' && !this.typingSamplesFailed) {
+      try {
+        const samples = (this.typingSamples ??= Array.from({ length: 8 }, (_, index) => {
+          const sample = new Audio(BASE + '/sound/kurocat-key-' + index + '.mp3');
+          sample.volume = 0.65;
+          sample.preload = 'auto';
+          return sample;
+        }));
+        const index = this.typingSampleIndex ?? 0;
+        this.typingSampleIndex = (index + 1) % samples.length;
+        const sample = samples[index];
+        sample.currentTime = 0;
+        void sample.play().catch(() => {
+          if (this.ac.signal.aborted) return;
+          this.typingSamplesFailed = true;
+          if (this.lastTypingSoundAt === at && performance.now() - at < 150) this.playSynthTypingSound(kind, at);
+        });
+        return;
+      } catch {
+        this.typingSamplesFailed = true;
+      }
+    }
+    this.playSynthTypingSound(kind, at);
+  },
+
+  playSynthTypingSound(kind, at) {
+    try {
+      const audio = (this.typingAudio ??= new AudioContext());
+      if (audio.state !== 'running') {
+        void audio
+          .resume()
+          .then(() => {
+            if (audio.state === 'running' && this.lastTypingSoundAt === at && performance.now() - at < 150) {
+              this.emitTypingSound(audio, kind);
+            }
+          })
+          .catch(() => {});
+        return;
+      }
+      this.emitTypingSound(audio, kind);
+    } catch {
+      // 系统音频不可用时不影响动作播放。
+    }
+  },
+
+  emitTypingSound(audio, kind) {
+    const mouse = kind === 'mouse';
+    const tone = audio.createOscillator();
+    const envelope = audio.createGain();
+    const start = audio.currentTime;
+    const end = start + (mouse ? 0.038 : 0.025);
+    tone.type = mouse ? 'sine' : 'triangle';
+    tone.frequency.setValueAtTime(mouse ? 580 : 1120, start);
+    tone.frequency.exponentialRampToValueAtTime(mouse ? 180 : 330, end);
+    envelope.gain.setValueAtTime(0.001, start);
+    envelope.gain.linearRampToValueAtTime(0.12, start + 0.002);
+    envelope.gain.exponentialRampToValueAtTime(0.001, end);
+    tone.connect(envelope).connect(audio.destination);
+    tone.onended = () => {
+      tone.disconnect();
+      envelope.disconnect();
+    };
+    tone.start(start);
+    tone.stop(end);
+  },
+
+  switchTo(next, nextOnce, playbackId, url, explicit = false) {
     if (!next) return;
+    this.stopTypingAnimation();
+    this.explicitAnimation = explicit || Boolean(playbackId);
     // 「当前在播哪一段」只在这里写：ended 分流、回空闲补丁、随机链避重都读它。
     // 交给调用方维护时 switchTo(x, false) 会留下过期值，events.js 判「是不是工作动画」就永远不成立。
     this.anim = next;
@@ -114,8 +322,8 @@ Object.assign(PetSprite.prototype, {
     void el.play().catch(() => {});
   },
 
-  playOnce(name, playbackId, url) {
-    this.switchTo(name, true, playbackId, url);
+  playOnce(name, playbackId, url, explicit = false) {
+    this.switchTo(name, true, playbackId, url, explicit);
   },
 
   // 直接播一个外部地址。单独一个方法、不复用 onMenuAction：那套是菜单语义（文字类强制朝左的镜像
@@ -123,7 +331,7 @@ Object.assign(PetSprite.prototype, {
   // 地址本身同时是 pending 的防重键与日志标识。
   playUrlOnce(url, playbackId) {
     this.stopMove();
-    this.playOnce(url, playbackId, url);
+    this.playOnce(url, playbackId, url, true);
   },
 
   /**
@@ -140,6 +348,7 @@ Object.assign(PetSprite.prototype, {
     const el = this.front === 0 ? this.videoA : this.videoB;
     const stamp = '[dsh-pet] ' + new Date().toTimeString().slice(0, 8) + ' pet=' + this.pet.id;
     if (next) {
+      this.stopTypingAnimation(false);
       // 停住正在播的那一段：宿主停不掉一段视频，完全静止只能由渲染端执行；只堵随机链入口不够，
       // 那个入口要等动画播完才被调用。
       this.stopMove();
@@ -443,7 +652,7 @@ Object.assign(PetSprite.prototype, {
     });
     if (!plan) return false;
     this.pendingMove = { ...plan, dir, leadSec: mp.leadSec, tailSec: mp.tailSec };
-    this.switchTo(chosen.name, true, playbackId);
+    this.switchTo(chosen.name, true, playbackId, undefined, Boolean(preferredName));
     return chosen.name;
   },
 });

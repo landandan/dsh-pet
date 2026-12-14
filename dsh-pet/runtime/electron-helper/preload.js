@@ -9,6 +9,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('petBridge', {
+  supportsTypingEffects: process.platform === 'win32',
   // 宠物窗口逐帧跟随：x/y/width/height 是窗口内容区坐标（用于移动窗口），
   // boxX/boxY 是宠物包围盒左上角的工作区坐标——碰撞站场必须用包围盒，窗口坐标差半只宠物宽。
   // size/bottomPad 让静止宠物也登记进碰撞站场，vx/vy 是当前速度（静止/拖拽为 0）。
@@ -48,6 +49,12 @@ contextBridge.exposeInMainWorld('petBridge', {
   // 窗口又是 showInactive 显示的，不要就一直打不了字（处理在 main/ipc.js）。
   requestKeyboardFocus() {
     ipcRenderer.send('pet:request-keyboard-focus');
+  },
+  // 只转发活动类别、音效归属和可选的装饰字母，不暴露 Electron 事件对象。
+  onTypingInput(cb) {
+    const listener = (_event, kind, playSound, letter) => cb(kind, playSound, letter);
+    ipcRenderer.on('pet:typing-input', listener);
+    return () => ipcRenderer.removeListener('pet:typing-input', listener);
   },
   // 右键菜单「打开网站」：去向由主进程按宿主形态决定——桌面应用宿主唤起主窗口，否则用系统浏览器打开站点。
   openDshSite(url, scheme) {

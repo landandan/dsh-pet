@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { apply } from './index.ts';
+import { saveConfigRoute } from './routes/config/save.ts';
+import type { PetRouteDeps } from './routes/types.ts';
 import { createStandaloneContext, type StandaloneLogger } from '../standalone/context.ts';
 import { listenStandaloneServer, type StandaloneServer } from '../standalone/server.ts';
 
@@ -87,4 +90,45 @@ test('config save errors: an I/O failure is 200 + generate-error with details on
   assert.equal(result.body.message, 'failed to save config');
   assert.ok(warnings.some((m) => m.includes('config save failed:') && m.includes('main-config.jsonc')));
   assert.equal(JSON.stringify(result.body).includes(home), false);
+});
+
+test('全局输入效果只更新用户层的开关，保留原有设置', { skip: process.platform !== 'win32' }, async (t) => {
+  const original = { pets: [pet], whisperPrompt: '保留我的设置', futureOption: { retained: true } };
+  writeFileSync(file, JSON.stringify(original));
+  t.after(() => rmSync(file, { force: true }));
+  const userRoot = join(home, 'dsh-pet');
+  const deps = {
+    userRoot,
+    userConfigPath: file,
+    configPaths: {
+      defaultFile: fileURLToPath(new URL('../../assets/config.jsonc', import.meta.url)),
+      userFile: file,
+      petDir: join(userRoot, 'pet'),
+    },
+    requestRestart: async () => {},
+  } as unknown as PetRouteDeps;
+  const expected: Record<string, unknown> = { ...original };
+  for (const key of ['typingEffectsEnabled', 'typingLettersGlobal'] as const) {
+    for (const enabled of [true, false]) {
+      const result = await saveConfigRoute(deps, {
+        url: new URL('http://localhost/dsh-pet-7340/config'),
+        rest: 'config',
+        method: 'PUT',
+        body: JSON.stringify({ [key]: enabled }),
+      });
+      assert.equal(result.kind, 'json');
+      assert.equal(result.status, 200);
+      assert.equal((result.obj as { main?: Record<string, unknown> }).main?.[key], enabled);
+      expected[key] = enabled;
+      assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), expected);
+    }
+  }
+});
+
+test('全局输入效果拒绝覆盖损坏配置，即使传 force', { skip: process.platform !== 'win32' }, async (t) => {
+  writeFileSync(file, '{');
+  t.after(() => rmSync(file, { force: true }));
+  const result = await put(JSON.stringify({ typingEffectsEnabled: true }), '?force=1');
+  assert.equal(result.body.reason, 'user-config-unparsable');
+  assert.equal(readFileSync(file, 'utf8'), '{');
 });

@@ -68,6 +68,7 @@ const { createTray } = require('./main/tray.js');
 const { createWindows } = require('./main/windows.js');
 const { registerIpc } = require('./main/ipc.js');
 const { createDisplaySync } = require('./main/displays.js');
+const { createTypingInput } = require('./main/typing-input.js');
 const { dshHomeDir, resolveUserDataDir } = require('./main/user-data.js');
 
 /** Linux 指针提供者：仅在 Linux 创建；查询失败时 get() 返回 null（调用方回退 Electron 原生 API） */
@@ -113,6 +114,7 @@ function exitForDeadHost() {
   if (hostGone) return;
   hostGone = true;
   // app.exit() 跳过 before-quit：不在这里显式删图标，通知区就会留一个「鼠标划过才消失」的幽灵
+  typingInput.stop();
   destroyTrayIcon();
   app.exit(0); // 宿主消失是"环境要求我退"，不是自身崩溃，退出码 0
 }
@@ -255,6 +257,13 @@ const petWindows = createWindows({
   topmostLevel,
   taskbarWatchdogEnabled: taskbarWatchdogEnabledFromEnv(process.env.DSH_PET_TASKBAR_WATCHDOG),
 });
+const typingInput = createTypingInput({
+  windows: petWindows.state.windows,
+  async readConfig() {
+    const response = await bridge.hostRequest('GET', PET_ROUTE + '/config');
+    return response.status === 200 ? JSON.parse(response.body) : null;
+  },
+});
 /** 托盘：显示开关与退出入口。 */
 const tray = createTray({
   app,
@@ -281,8 +290,10 @@ destroyTrayIcon = tray.destroy;
  */
 if (process.env.DSH_PET_IN_PROCESS === '1') {
   globalThis.__dshPetRebuildUi = async () => {
+    typingInput.stop();
     petWindows.closeAll();
     petWindows.create();
+    void typingInput.refresh();
     await tray.refresh();
   };
 }
@@ -317,7 +328,8 @@ app.whenReady().then(() => {
         });
       }),
     );
-    bridge.startCallback(); // 宿主应答回调服务器（stdin 在 Electron 主进程不可用，改走本地 HTTP）
+    // 请求配置须等宿主应答回调 URL 就绪；窗口创建不受它影响。
+    bridge.startCallback().once('listening', () => void typingInput.refresh());
   }
 
   // macOS：桌面宠物不该占 Dock。不跟 trayEnabled 联动——宠物本体的右键菜单仍在，桌面侧还能操作。
@@ -328,6 +340,7 @@ app.whenReady().then(() => {
 
   linuxPointer?.start();
   petWindows.create();
+  if (!BRIDGE) void typingInput.refresh();
 
   // 合盖/唤醒是任务栏按钮重建最集中的时刻：resume / unlock-screen 后把每只宠物重新摘一次。
   // powerMonitor 只能在 ready 之后使用，所以挂在这里而不是模块顶层。
@@ -356,6 +369,7 @@ app.whenReady().then(() => {
 // 三条退出路径都要覆盖：① 用户/宿主请退走这里的 before-quit；② 宿主已死走 exitForDeadHost（app.exit
 // 跳过 before-quit，那里单独销毁）；③ 宿主改 display/保存配置则是先 POST /quit 请本进程自己退。
 app.on('before-quit', () => {
+  typingInput.stop();
   petWindows.stopTaskbarWatchdog();
   destroyTrayIcon();
 });
@@ -363,6 +377,9 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => {
   // 主屏缩放自查是「先关窗、再建窗」，两个动作之间窗口数会短暂为 0；新窗口已建好就不算真的全关
   if (petWindows.state.windows.size > 0) return;
+  setImmediate(() => {
+    if (petWindows.state.windows.size === 0) typingInput.stop();
+  });
   // 托盘常驻：桌面上没有宠物也要留着，否则「全关掉」就再也切不回来
   if (tray.exists()) return;
   // 应用模式：窗口是被重建钩子关掉的，不是用户要退出——留着进程等下一次重建
